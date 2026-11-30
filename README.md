@@ -1,26 +1,20 @@
 # CausFlow
 
-## Causal Disentanglement and Conditional Flow Matching for Single-Cell Drug Perturbation Prediction
+## SCM-constrained Disentanglement and Conditional Flow Matching for Single-Cell Drug Perturbation Prediction
 
----
+## Overview
 
-## Introduction
+CausFlow integrates structural causal model (SCM)-constrained representation learning with conditional flow matching (CFM) for structured single-cell transcriptome reconstruction and drug-response prediction.
 
-Single-cell perturbation prediction aims to infer transcriptomic responses under unseen drug, dose, and cellular conditions. Existing approaches often struggle under distribution shift because drug effects, cellular identity, dose, and technical variation are entangled within observed gene expression.
+The framework combines:
 
-**CausFlow** addresses this problem through a unified causal generative framework combining:
+- **SCM-constrained representation learning:** predefined, dataset-specific directed acyclic graphs (DAGs) provide structural priors for latent-factor propagation.
+- **Conditional flow matching:** a conditional velocity field is learned for continuous transcriptomic generation.
+- **Task-specific evaluation:** transcriptome reconstruction and source-conditioned drug-response prediction are evaluated separately, with distinct inputs and data partitions.
 
-* **Structural Causal Modeling (SCM)** for disentangled, intervention-stable latent representation learning.
-* **Conditional Flow Matching (CFM)** for continuous counterfactual transcriptome generation.
-* **Causal Perturbation Magnitude (CPM)** for phenotype-oriented drug response prioritization.
+The predefined DAGs encode modeling assumptions rather than experimentally established biological causal mechanisms.
 
-The model supports both **in-distribution (ID)** and **out-of-distribution (OOD)** perturbation prediction across multiple single-cell benchmarks and downstream colorectal cancer drug-response validation.
-
----
-
-# Graph and Strategy
-
-## Graph Structure
+## Model Architecture
 
 <div align="center">
 
@@ -30,218 +24,127 @@ The model supports both **in-distribution (ID)** and **out-of-distribution (OOD)
 
 </div>
 
-CausFlow is a unified framework that combines **causal disentanglement** and **conditional flow matching** for counterfactual single-cell transcriptome generation. Given log-normalized scRNA-seq profiles and biological condition annotations, the model first encodes observations into latent representations using a variational causal encoder. These latent variables are then propagated through a directed acyclic graph (DAG), which explicitly models causal relationships among biological factors such as cell state, perturbation condition, dose intensity, and transcriptional response. By separating intervention-sensitive and intervention-invariant factors, the model learns a structured latent space that supports biologically meaningful counterfactual reasoning.
+CausFlow encodes observed gene expression into structured latent representations and propagates latent factors through a predefined structural operator. The resulting representations condition the learned velocity field.
 
-The causal latent representation serves as the conditioning signal for the flow-matching generator. Instead of directly predicting expression values, CausFlow learns a continuous velocity field that transports cells from a prior state toward a target perturbation state. Cross-attention modules are employed to integrate information from multiple causal factors while preserving context-specific biological dependencies. This design enables the model to capture nonlinear transcriptomic transitions and generate realistic expression trajectories under both observed and unseen perturbation conditions.
+The framework has two task-specific configurations:
 
-The complete computational graph integrates causal reasoning and generative modeling into a single end-to-end architecture. The DAG provides structural constraints that improve interpretability and factor disentanglement, while the flow-matching module ensures smooth and high-fidelity transcriptomic generation. Additional regularization components, including adversarial supervision, sparsity constraints, and latent consistency objectives, further enhance robustness and generalization. Together, these components allow CausFlow to perform interpolation, extrapolation, and zero-shot perturbation prediction within a unified framework.
+| Configuration | Initial state | Conditioning inputs | Output |
+| --- | --- | --- | --- |
+| Concept-combination reconstruction | Gaussian noise | Observed expression encoded into structured latent factors and relevant biological annotations | Reconstructed expression |
+| Source-conditioned drug-response prediction | Untreated source-cell expression | Untreated source cells and requested drug, dose, and cell-line labels | Predicted treated-cell expression |
 
----
+These configurations address different tasks. Reconstruction of an observed target profile is not evidence of prediction of an unobserved perturbation response.
 
-## Strategy
+## Datasets
 
-### 1. Dataset Preparation
+| Dataset | Evaluation task | Input genes |
+| --- | --- | ---: |
+| Immune Atlas | Concept-combination reconstruction | 1,000 |
+| MERFISH-Brain | Concept-combination reconstruction | 374 |
+| Spatiotemporal Liver | Concept-combination reconstruction | 1,000 |
+| Limb Development | Concept-combination reconstruction | 1,000 |
+| ICI-Response | Concept-combination reconstruction | 1,000 |
+| sci-Plex3 | Source-conditioned drug-response prediction | 5,000 |
 
-All datasets were processed using a unified single-cell analysis pipeline. Raw count matrices underwent quality control, normalization, highly variable gene selection, and dimensionality reduction using Scanpy. Biological annotations were converted into concept labels representing different sources of variation, including cell identity, tissue region, developmental stage, perturbation condition, treatment response, and technical batch effects.
+The five reconstruction benchmarks are trained and evaluated separately. They do not constitute cross-dataset transfer experiments.
 
-The benchmark datasets used in this study include:
+For MERFISH-Brain, all 374 measured genes are retained. For the sci-Plex3 benchmark, 5,000 highly variable genes are selected from the core training pool. Dataset-specific preprocessing, split definitions, and structural graph configurations are described in the manuscript and supplementary materials.
 
-| Dataset              | Task                              |
-| -------------------- | --------------------------------- |
-| Immune Atlas         | Concept disentanglement           |
-| MERFISH-Brain        | Spatial transcriptomics           |
-| Spatiotemporal Liver | Spatiotemporal modeling           |
-| Limb Development     | Developmental trajectory modeling |
-| ICI Response         | Clinical response prediction      |
-| A549 Perturbation    | Drug perturbation pretraining     |
-| CRC Validation       | Zero-shot drug screening          |
+## Evaluation Protocols
 
----
+### 1. Concept-combination reconstruction
 
-### 2. Concept-Based Data Splitting
+- **In-distribution (ID):** test cells are drawn from biological concept combinations observed during training.
+- **Out-of-distribution (OOD):** selected concept combinations are excluded from training.
+- In both settings, observed test-cell expression is supplied to the encoder and generation starts from Gaussian noise.
 
-To evaluate both interpolation and extrapolation capabilities, CausFlow adopts two complementary evaluation protocols:
+Concept-combination OOD reconstruction measures reconstruction under held-out combinations; it is not a drug-response prediction protocol.
 
-#### In-Distribution (ID) Evaluation
+### 2. Source-conditioned drug-response prediction
 
-For ID evaluation, all biological concept combinations are observed during training. Training and testing sets share identical concept structures, while individual cells are separated into different partitions. This setting evaluates whether the model can accurately interpolate among known biological conditions.
+A retrospective sci-Plex3 benchmark evaluates eight drugs across A549, K562, and MCF7 cell lines.
 
-```text
-Observed Combination
-      │
- ┌────┴────┐
-Training  Testing
- Different cells
- Same concept space
-```
+| Setting | Evaluated dose | Conditions | Drug identities |
+| --- | ---: | ---: | --- |
+| ID | 1 μM | 24 | Observed during training |
+| Dose-OOD | 10 μM | 24 | Observed during training |
 
-Characteristics:
+Cells belonging to the evaluated 10 μM conditions are excluded from core training, while lower-dose observations of the same drugs remain available.
 
-* All concept combinations appear during training.
-* Test cells are held out at the sample level.
-* Evaluates interpolation performance.
-* Measures reconstruction fidelity and latent consistency.
+Training uses untreated source cells, treated training cells, and condition labels. At inference, the model receives untreated cells from the training pool and the requested drug, dose, and cell-line labels. Held-out treated-cell expression is not an inference input. The generated profiles are compared with experimentally observed treatment profiles.
 
----
+The current implementation uses categorical drug embeddings and does not directly support prediction for entirely unseen drug identities.
 
-#### Out-of-Distribution (OOD) Evaluation
+## Structural Modeling and Training
 
-For OOD evaluation, selected concept combinations are completely removed from training and reserved exclusively for testing. The model must infer transcriptomic responses under previously unseen biological conditions.
+The structural prior is specified by a fixed, dataset-specific DAG. Latent-factor replacement is followed by propagation through the structural operator. The absence of a direct edge is not interpreted as marginal independence.
 
-```text
-Observed Combinations ──► Training
+The principal structural constraint is introduced through the predefined propagation operator. The SCM structural residual measures consistency with the structural equations and is not interpreted as evidence of causal identification or independent predictive improvement.
 
-Held-out Combinations ──► Testing
-```
+Training objectives and hyperparameters are task-specific:
 
-Characteristics:
+- The reconstruction objective includes flow matching, concept prediction, residual-factor regularization, KL regularization, the SCM structural residual, and velocity sparsity.
+- Source-conditioned drug-response prediction uses its separate training objective and source-to-target flow formulation. The reported prediction configuration uses 40 Euler integration steps.
 
-* Entire concept combinations are hidden during training.
-* Tests causal extrapolation ability.
-* Evaluates robustness under distribution shift.
-* Assesses disentanglement quality and transferability.
+See the manuscript (Sections 2.4–2.7) and supplemental methods for the complete objectives, loss weights, architectural settings, and inference procedures.
 
----
+## Metrics and Baselines
 
-### 3. Training Strategy
+### Reconstruction
 
-CausFlow is trained end-to-end using a multi-objective optimization framework.
+Reconstruction evaluation includes Pearson correlation (PCC), mean squared error (MSE), adjusted Rand index (ARI), normalized mutual information (NMI), and MarkerScore.
 
-#### Optimization Settings
+### Drug-response prediction
 
-| Hyperparameter        | Value   |
-| --------------------- | ------- |
-| Optimizer             | Adam    |
-| Learning Rate         | 5e-6    |
-| Batch Size            | 64      |
-| Training Steps        | 100,000 |
-| Gradient Accumulation | 2       |
-| EMA Decay             | 0.995   |
-| Random Seed           | 888     |
-| Latent Dimension      | 32      |
-| ODE Integration Steps | 100     |
+The sci-Plex3 evaluation includes:
 
-#### Model Architecture
+- R² of expression means and variances.
+- Wasserstein-1 (W1) distance, including evaluation on the top 50 response genes (DEG50).
+- Pearson correlation and RMSE of expression changes relative to matched training controls.
+- Recall@K and SignedRecall@K.
 
-| Component              | Configuration             |
-| ---------------------- | ------------------------- |
-| Backbone               | Conditional Flow Matching |
-| Encoder                | Disentanglement Encoder   |
-| Velocity Network       | MLP + Cross-Attention     |
-| Cross-Attention Layers | 4                         |
-| Attention Heads        | 4                         |
-| Head Dimension         | 64                        |
-| Activation             | Mish / GELU               |
-| Normalization          | LayerNorm                 |
-| Causal Prior           | Fixed DAG Matrix          |
+Comparisons include CPA predictive sampling, scGen-LowerDose, No-change, and same-dose or nearest-lower-dose training-derived reference methods, as appropriate to the evaluation setting.
 
----
+## Ablation and Statistical Analysis
 
-### 4. Loss Functions
+Matched MERFISH-Brain reconstruction ablations assess the contribution of model components using five independent training seeds (0–4).
 
-The training objective combines multiple complementary losses:
+Matched sci-Plex3 generator comparisons assess Frozen-CFM, Frozen-DDIM, and Frozen-NonFlow under shared frozen conditioning and equal generator parameter counts.
 
-| Loss Component          | Weight |
-| ----------------------- | ------ |
-| Flow Matching Loss      | 1.0    |
-| Concept Prediction Loss | 20.0   |
-| Discriminator Loss      | 1.0    |
-| KL Prior Loss           | 0.5    |
-| Reconstruction Loss     | 1.0    |
-| Sparsity Regularization | 1e-4   |
+Reconstruction comparisons use paired Wilcoxon signed-rank tests and Benjamini–Hochberg false discovery rate correction. The sci-Plex3 analyses use drug-level paired comparisons, 10,000 bootstrap resamples, two-sided exact sign-flip tests, and Benjamini–Hochberg correction.
 
-The flow-matching objective learns continuous transcriptomic transport, while auxiliary losses encourage factor disentanglement, causal consistency, and biological interpretability.
+The reconstruction and drug-response experiments assess complementary aspects of the framework; they do not establish an SCM–CFM interaction effect or biological causal identification.
 
----
+## Selected Results
 
-### 5. Causal Graph Construction
+Under the reported sci-Plex3 dose-OOD protocol:
 
-The causal graph is represented as a directed acyclic graph (DAG) whose nodes correspond to biological concepts and latent factors.
+| Metric | CausFlow |
+| --- | ---: |
+| DEG50 W1 (lower is better) | 0.06934 |
+| Variance R² (higher is better) | 0.86061 |
+| Recall@50 (higher is better) | 23.89% |
+| Response PCC (higher is better) | 0.37860 |
 
-Typical nodes include:
+CausFlow reduced DEG50 W1 by 36.97% relative to CPA predictive sampling (FDR-adjusted q = 0.02344). In the matched generator comparison, Frozen-CFM reduced DEG50 W1 by 38.12% and 30.55% relative to Frozen-DDIM and Frozen-NonFlow, respectively (both q = 0.01875).
 
-* Cell Intrinsic State
-* Drug Perturbation
-* Dose Intensity
-* Treatment Response
-* Biological Context
-* Transcriptomic Output
+Performance varies across metrics and reference methods. scGen-LowerDose achieved higher response PCC and Recall@50, and the nearest-lower-dose reference achieved lower distributional error in the reported comparison. Full results and uncertainty estimates are provided in the manuscript and supplementary materials.
 
-Edges represent hypothesized causal influences derived from biological prior knowledge.The sample data is as follows.
+## Scope and Limitations
 
-```text
-Cell State
-     │
-     ▼
-Drug Perturbation ──► Dose Effect
-     │                    │
-     ▼                    ▼
-Response Program ──► Transcriptome
-```
+CausFlow is evaluated for population-level transcriptomic reconstruction and drug-response prediction for observed drug identities at observed or held-out doses. The results do not establish individual-cell counterfactual accuracy, the biological validity of the predefined DAGs, cross-dataset transfer, or generalization to entirely unseen drug identities.
 
-To prevent information leakage, latent factors connected by no causal edge are explicitly regularized toward independence. During counterfactual inference, interventions are performed by modifying perturbation-related latent variables while preserving background cellular states.
+## Code and Data Availability
 
----
+- [Data repository (Google Drive)](https://drive.google.com/drive/folders/1kBnC7z5DrFzdgGEGcC4HVMjZIxH72LgU?usp=drive_link)
+- [CausFlow code repository (GitHub)](https://github.com/wenyuan-han/CausFlow)
 
-### 6. Evaluation Strategy
+The manuscript and supplementary materials describe the experimental protocols and dataset-specific settings.
 
-Model performance is evaluated under both ID and OOD settings using five complementary metrics.
+<!-- Before publication: verify the data link and repository contents; add the actual Zenodo version DOI, archived release, environment setup, data preparation, and reproducible commands corresponding to the released scripts. Replace the architecture image with the final manuscript version if needed. -->
 
-| Metric       | Description                    |
-| ------------ | ------------------------------ |
-| PCC          | Expression trend preservation  |
-| MSE          | Reconstruction error           |
-| ARI          | Clustering consistency         |
-| NMI          | Cluster structure preservation |
-| Marker Score | Biological signal recovery     |
+## Citation
 
----
+CausFlow: SCM-constrained Disentanglement and Conditional Flow Matching for Single-Cell Drug Perturbation Prediction.
 
-### 7. Stability and Statistical Analysis
-
-To assess reproducibility, all experiments are repeated using five independent random seeds.
-
-For each metric, we report:
-
-* Mean ± Standard Deviation (SD)
-* 95% Confidence Interval (CI)
-* Seed-wise performance distribution
-
-The confidence interval is calculated as:
-
-CI95 = mean ± 1.96 × SD / √n
-
-where n = 5 independent runs.
-
-Statistical significance between CausFlow and competing methods is evaluated using paired Wilcoxon signed-rank tests followed by Benjamini–Hochberg false discovery rate correction.
-
----
-
-### 8. Zero-Shot Drug Prediction Strategy
-
-For zero-shot drug screening, CausFlow is first pretrained on A549 perturbation data containing known drug-response profiles. Unseen compounds are subsequently mapped into the learned perturbation space through mechanism-of-action (MoA) proxy assignments.
-
-The workflow consists of three stages:
-
-```text
-A549 Perturbation Pretraining
-            │
-            ▼
-MoA-Based Drug Mapping
-            │
-            ▼
-Counterfactual Transcriptome Generation
-            │
-            ▼
-CPM Score Calculation
-            │
-            ▼
-Drug Ranking
-```
-
-The resulting latent perturbation displacement is summarized using the **Causal Perturbation Magnitude (CPM)** score, which provides a quantitative estimate of intervention strength and supports downstream drug prioritization across different biological backgrounds.
-
-
-## Data Availability
-
-All datasets used in this study are publicly available in https://drive.google.com/drive/folders/1kBnC7z5DrFzdgGEGcC4HVMjZIxH72LgU?usp=drive_link.
+<!-- Add the verified author list, publication details, and citation when available. -->
