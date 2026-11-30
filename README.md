@@ -18,7 +18,7 @@ The predefined DAGs encode modeling assumptions rather than experimentally estab
 
 <div align="center">
 
-![CausFlow Architecture](img/Overall_architecture_of_CausFlow.png)
+![CausFlow Architecture](img/Overall_architecture_of CausFlow.png)
 
 **Figure 1. Overall architecture of CausFlow.**
 
